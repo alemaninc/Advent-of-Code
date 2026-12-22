@@ -1,0 +1,97 @@
+"use strict";
+
+const AoC2026_11 = {
+    processInput: function(input = document.body.innerText) {
+        return input.split("\n").filter(line => line !== "").map(function(line) {
+            let opCode = line.includes("+") ? "+" : "-";
+            let operand = line.split(/=|if/)[1].replace(/[^0-9|\-]/g, "");
+            // Workaround: the regex parsing before this puts a "-" after every number with a - opcode.
+            operand = (opCode === "-") ? Number(operand.substring(0, operand.length - 1)) : Number(operand);
+            let condition = line.includes("<") ? "<" : line.includes(">") ? ">" : "nil";
+            let breakpoint = line.includes("if") ? Number(line.split("if")[1].replace(/[^0-9|\-]/g, "")) : undefined;
+            return {opCode, operand, condition, breakpoint}
+        });
+    },
+    part1: function(input = this.processInput()) {
+        let acc = 2026;
+        for (let cmd of input) {
+            if (cmd.condition === "nil" || (cmd.condition === "<" && acc < cmd.breakpoint) || (cmd.condition === ">" && acc > cmd.breakpoint)) {
+                if (cmd.opCode === "+") {
+                    acc = acc + cmd.operand;
+                } else {
+                    acc = cmd.operand - acc;
+                }
+            }
+        }
+        return acc;
+    },
+    // For part 2, we read backwards through the instructions, and at each step
+    // generate the accumulator values that produce an accumulator value in the
+    // list for the next command. For efficiency, instead of storing individual
+    // ids we will store them as ranges; so, instead of [2026, 2027, 2028, 2031]
+    // we have [[2026, 2028], [2031, 2031]].
+
+    // We will apply commands to each individual range one at a time at each step,
+    // and then merge overlapping ranges.
+    applyToRange: function(cmd, range) {
+        let processedRange, trueRange, falseRange;
+        // The range produced by reverse-applying the command to this range.
+        if (cmd.opCode === "+") {
+            processedRange = [range[0] - cmd.operand, range[1] - cmd.operand];
+        } else {
+            processedRange = [cmd.operand - range[1], cmd.operand - range[0]];
+        }
+        // The range of values at which the command is applied, or not applied.
+        if (cmd.condition === "nil") {
+            trueRange = [-Infinity, Infinity];
+            falseRange = [Infinity, -Infinity]; // Never satisfied
+        } else if (cmd.condition === "<") {
+            trueRange = [-Infinity, cmd.breakpoint - 1];
+            falseRange = [cmd.breakpoint, Infinity];
+        } else if (cmd.condition === ">") {
+            trueRange = [cmd.breakpoint + 1, Infinity];
+            falseRange = [-Infinity, cmd.breakpoint];
+        }
+        // Note that this does not return a range, but a list of ranges.
+        return this.rangeUnion([
+            ...this.rangeIntersection([processedRange, trueRange]),
+            ...this.rangeIntersection([range, falseRange])
+        ]);
+    },
+    // Applies set union to two ranges. Returns a list of ranges.
+    rangeUnion: function(ranges) {
+        // We iterate through ranges one at a time. If a range does not overlap
+        // with any range in `out`, we add it to `out`. Otherwise, we remove the
+        // (first) conflicting range found from `out`, merge the two ranges, and
+        // insert the result into `ranges` (since there may be further conflicts
+        // it needs to be checked for).
+        let out = [];
+        rangeLoop: while (ranges.length !== 0) {
+            let nextRange = ranges.pop();
+            for (let rangeNum = 0; rangeNum < out.length; rangeNum++) {
+                if (Math.max(out[rangeNum][0], nextRange[0]) <= Math.min(nextRange[1], out[rangeNum][1]) + 1) {
+                    let conflict = out.splice(rangeNum, 1)[0];
+                    ranges.push([Math.min(nextRange[0], conflict[0]), Math.max(nextRange[1], conflict[1])]);
+                    continue rangeLoop;
+                }
+            }
+            out.push(nextRange);
+        }
+        return out;
+    },
+    // Applies set intersection to two ranges. Returns a list of ranges.
+    rangeIntersection: function(ranges) {
+        return [[
+            ranges.map(x => x[0]).reduce((a, b) => Math.max(a, b)),
+            ranges.map(x => x[1]).reduce((a, b) => Math.min(a, b)),
+        ]].filter(range => range[0] <= range[1]);
+    },
+    part2: function(input = this.processInput()) {
+        input.reverse();
+        let out = [[2026, 2026]];
+        for (let cmd of input) {
+            out = this.rangeUnion(out.map(range => this.applyToRange(cmd, range)).flat(1));
+        }
+        return out.map(range => range[1] + 1 - range[0]).reduce((a, b) => a + b);
+    }
+}
